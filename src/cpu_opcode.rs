@@ -1,5 +1,5 @@
-use crate::config::{W, WXH};
-use crate::cpu::{Cpu, FONT_ADDR, FONT_SIZE};
+use crate::config::{H, W, WXH};
+use crate::cpu::{Cpu, FONT_ADDR, FONT_SIZE, MEMORY_SIZE};
 use crate::cpu_core::CpuCore;
 use rand::random;
 
@@ -318,15 +318,17 @@ impl CpuCore {
 
         cpu.v[0xf] = 0;
 
-        // TODO: handle the wrap to the opposite side of the screen
+        // Pixels that fall outside the display wrap around to the opposite side.
         for j in 0..n {
-            let vram_ptr = vx + (vy + j) * W;
-            
-            for i in 0..8 {
-                let mem_bit = (cpu.mem[base_mem + j] >> (7 - i)) & 1 == 1;
-                let vram_bit = cpu.vram[vram_ptr + i] != 0x00;
+            let row = (vy + j) % H;
+            let sprite = cpu.mem[(base_mem + j) % MEMORY_SIZE];
 
-                cpu.vram[vram_ptr + i] = if mem_bit ^ vram_bit { 0xFF } else { 0x00 };
+            for i in 0..8 {
+                let vram_ptr = row * W + (vx + i) % W;
+                let mem_bit = (sprite >> (7 - i)) & 1 == 1;
+                let vram_bit = cpu.vram[vram_ptr] != 0x00;
+
+                cpu.vram[vram_ptr] = if mem_bit ^ vram_bit { 0xFF } else { 0x00 };
 
                 if mem_bit & vram_bit {
                     cpu.v[0xf] = 1;
@@ -876,11 +878,75 @@ mod tests {
         cpu.v[2] = 0x20;
         cpu.v[3] = 0x10;
         cpu_core.decode_opcode(&mut cpu, 0xD234);
-        // TODO TESTS
-        // assert!(cpu.vram[W * 0x10 + 0x20 + 7]);
-        // assert!(cpu.vram[W * 0x11 + 0x20 + 6]);
-        // assert!(cpu.vram[W * 0x12 + 0x20 + 5]);
-        // assert!(cpu.vram[W * 0x13 + 0x20 + 4]);
+        assert_eq!(cpu.vram[W * 0x10 + 0x20 + 7], 0xFF);
+        assert_eq!(cpu.vram[W * 0x11 + 0x20 + 6], 0xFF);
+        assert_eq!(cpu.vram[W * 0x12 + 0x20 + 5], 0xFF);
+        assert_eq!(cpu.vram[W * 0x13 + 0x20 + 4], 0xFF);
+        assert_eq!(cpu.vram.iter().filter(|&&p| p != 0).count(), 4);
+        assert_eq!(cpu.v[0xF], 0);
+        assert!(cpu.draw_flag);
+    }
+    #[test]
+    fn decode_op_test_dxyn_collision() {
+        let mut cpu = Cpu::new();
+        let mut cpu_core = CpuCore::new(None);
+
+        cpu.i = 0x400;
+        cpu.mem[0x400] = 0xC0;
+        cpu.v[2] = 0x05;
+        cpu.v[3] = 0x07;
+        cpu_core.decode_opcode(&mut cpu, 0xD231);
+        assert_eq!(cpu.v[0xF], 0);
+
+        // Drawing the same sprite again erases it and reports the collision.
+        cpu_core.decode_opcode(&mut cpu, 0xD231);
+        assert!(cpu.vram.iter().all(|&p| p == 0));
+        assert_eq!(cpu.v[0xF], 1);
+    }
+    #[test]
+    fn decode_op_test_dxyn_wraps_past_bottom_edge() {
+        let mut cpu = Cpu::new();
+        let mut cpu_core = CpuCore::new(None);
+
+        cpu.i = 0x400;
+        cpu.mem[0x400..0x404].copy_from_slice(&[0x80, 0x80, 0x80, 0x80]);
+        cpu.v[2] = 0x00;
+        cpu.v[3] = 30;
+        cpu_core.decode_opcode(&mut cpu, 0xD234);
+        assert_eq!(cpu.vram[W * 30], 0xFF);
+        assert_eq!(cpu.vram[W * 31], 0xFF);
+        assert_eq!(cpu.vram[0], 0xFF);
+        assert_eq!(cpu.vram[W], 0xFF);
+        assert_eq!(cpu.vram.iter().filter(|&&p| p != 0).count(), 4);
+    }
+    #[test]
+    fn decode_op_test_dxyn_wraps_past_right_edge() {
+        let mut cpu = Cpu::new();
+        let mut cpu_core = CpuCore::new(None);
+
+        cpu.i = 0x400;
+        cpu.mem[0x400] = 0xFF;
+        cpu.v[2] = 60;
+        cpu.v[3] = 0x05;
+        cpu_core.decode_opcode(&mut cpu, 0xD231);
+        for x in [60, 61, 62, 63, 0, 1, 2, 3] {
+            assert_eq!(cpu.vram[W * 5 + x], 0xFF, "pixel ({x}, 5)");
+        }
+        // Nothing spills onto the next row.
+        assert!(cpu.vram[W * 6..W * 7].iter().all(|&p| p == 0));
+    }
+    #[test]
+    fn decode_op_test_dxyn_wraps_start_coordinates() {
+        let mut cpu = Cpu::new();
+        let mut cpu_core = CpuCore::new(None);
+
+        cpu.i = 0x400;
+        cpu.mem[0x400] = 0x80;
+        cpu.v[2] = 64 + 3;
+        cpu.v[3] = 32 + 2;
+        cpu_core.decode_opcode(&mut cpu, 0xD231);
+        assert_eq!(cpu.vram[W * 2 + 3], 0xFF);
+        assert_eq!(cpu.vram.iter().filter(|&&p| p != 0).count(), 1);
     }
     /// Ex9E - SKP Vx
     /// Skip next instruction if key with the value of Vx is pressed.
