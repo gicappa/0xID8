@@ -281,7 +281,7 @@ impl CpuCore {
     pub(super) fn op_bnnn(&mut self, cpu: &mut Cpu, opcode: u16) {
         let nnn = opcode & 0x0fff;
 
-        cpu.pc = (cpu.v[0] as u16) + nnn;
+        cpu.pc = (cpu.v[0] as u16) + nnn - 2;
     }
     /// Cxkk - RND Vx, byte
     /// Set Vx = random byte AND kk.
@@ -828,6 +828,18 @@ mod tests {
         cpu.pc = 0x400;
         cpu.v[0] = 0x10;
         cpu_core.decode_opcode(&mut cpu, 0xB500);
+        assert_eq!(cpu.pc, 0x510 - 2);
+    }
+    #[test]
+    fn tick_bnnn_lands_on_nnn_plus_v0() {
+        let mut cpu = Cpu::new();
+        let mut cpu_core = CpuCore::new(None);
+
+        cpu.pc = 0x400;
+        cpu.mem[0x400] = 0xB5;
+        cpu.mem[0x401] = 0x00;
+        cpu.v[0] = 0x10;
+        cpu_core.tick(&mut cpu);
         assert_eq!(cpu.pc, 0x510);
     }
     #[test]
