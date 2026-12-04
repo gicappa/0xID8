@@ -281,7 +281,7 @@ impl CpuCore {
     pub(super) fn op_bnnn(&mut self, cpu: &mut Cpu, opcode: u16) {
         let nnn = opcode & 0x0fff;
 
-        cpu.pc = (cpu.v[0] as u16) + nnn;
+        cpu.pc = (cpu.v[0] as u16) + nnn - 2;
     }
     /// Cxkk - RND Vx, byte
     /// Set Vx = random byte AND kk.
@@ -413,7 +413,7 @@ impl CpuCore {
     pub(super) fn op_fx18(&mut self, cpu: &mut Cpu, opcode: u16) {
         let x = usize::from((opcode >> 8) & 0xF);
 
-        cpu.v[x] = cpu.sound_timer;
+        cpu.sound_timer = cpu.v[x];
     }
 
     /// Fx1E - ADD I, Vx
@@ -828,6 +828,18 @@ mod tests {
         cpu.pc = 0x400;
         cpu.v[0] = 0x10;
         cpu_core.decode_opcode(&mut cpu, 0xB500);
+        assert_eq!(cpu.pc, 0x510 - 2);
+    }
+    #[test]
+    fn tick_bnnn_lands_on_nnn_plus_v0() {
+        let mut cpu = Cpu::new();
+        let mut cpu_core = CpuCore::new(None);
+
+        cpu.pc = 0x400;
+        cpu.mem[0x400] = 0xB5;
+        cpu.mem[0x401] = 0x00;
+        cpu.v[0] = 0x10;
+        cpu_core.tick(&mut cpu);
         assert_eq!(cpu.pc, 0x510);
     }
     #[test]
@@ -936,9 +948,11 @@ mod tests {
         let mut cpu = Cpu::new();
         let mut core = CpuCore::new(None);
 
-        cpu.sound_timer = 13u8;
+        cpu.v[0x2] = 13u8;
+        cpu.sound_timer = 0;
         core.decode_opcode(&mut cpu, 0xF218);
-        assert_eq!(cpu.v[0x2], cpu.sound_timer);
+        assert_eq!(cpu.sound_timer, 13);
+        assert_eq!(cpu.v[0x2], 13);
     }
     /// Fx1E - ADD I, Vx
     /// Set I = I + Vx.
