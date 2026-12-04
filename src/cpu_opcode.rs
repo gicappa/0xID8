@@ -413,7 +413,7 @@ impl CpuCore {
     pub(super) fn op_fx18(&mut self, cpu: &mut Cpu, opcode: u16) {
         let x = usize::from((opcode >> 8) & 0xF);
 
-        cpu.v[x] = cpu.sound_timer;
+        cpu.sound_timer = cpu.v[x];
     }
 
     /// Fx1E - ADD I, Vx
@@ -936,9 +936,11 @@ mod tests {
         let mut cpu = Cpu::new();
         let mut core = CpuCore::new(None);
 
-        cpu.sound_timer = 13u8;
+        cpu.v[0x2] = 13u8;
+        cpu.sound_timer = 0;
         core.decode_opcode(&mut cpu, 0xF218);
-        assert_eq!(cpu.v[0x2], cpu.sound_timer);
+        assert_eq!(cpu.sound_timer, 13);
+        assert_eq!(cpu.v[0x2], 13);
     }
     /// Fx1E - ADD I, Vx
     /// Set I = I + Vx.
